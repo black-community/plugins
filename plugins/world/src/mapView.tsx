@@ -52,7 +52,7 @@ export function MapView({ context }: { context: TabContext }) {
             ))}
           </select>
         )}
-        <button className="btn sm" onClick={() => void app.project.select(map.id)}>
+        <button className="btn sm" onClick={() => void app.project.select(map.id, { open: true })}>
           {t("mapView.sheet")}
         </button>
       </div>

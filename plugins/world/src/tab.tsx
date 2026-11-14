@@ -1,7 +1,7 @@
 import type { App, NodeInfo } from "@black-studio/plugin";
 import { useEffect, useState } from "react";
 import type { Translate } from "../../../shared/i18n";
-import { KINDS, type Key } from "./kinds";
+import { holds, KINDS, type Key } from "./kinds";
 import { addLink, LINK_TYPES, linksOf, namesOf, removeLink, setNames, type LinkType, type SeenLink } from "./links";
 import { mentionFinder, otherNames } from "./mentions";
 import type { WorldCalendar } from "./calendar";
@@ -34,13 +34,9 @@ export interface TabContext {
   };
 }
 
-/** What can be linked or pinned, grouped: each of World's kinds, then characters and places. */
+/** What can be linked or pinned, grouped by World's kinds. Characters and places include the book's own. */
 export function targetGroups(nodes: NodeInfo[], t: Translate<Key>, except: string) {
-  return [
-    ...KINDS.map((k) => ({ label: t(k.plural), items: nodes.filter((n) => n.kind === `world:${k.id}`) })),
-    { label: t("tab.characters"), items: nodes.filter((n) => n.type === "character") },
-    { label: t("tab.places"), items: nodes.filter((n) => n.type === "place") },
-  ]
+  return KINDS.map((k) => ({ label: t(k.plural), items: nodes.filter((n) => holds(k, n)) }))
     .map((g) => ({ ...g, items: g.items.filter((n) => n.id !== except && !n.inTrash).sort((a, b) => a.title.localeCompare(b.title)) }))
     .filter((g) => g.items.length);
 }
@@ -172,7 +168,7 @@ export function WorldTab({ nodeId, context }: { nodeId: string; context: TabCont
       {links.map((l) => (
         <div key={`${l.holder}:${l.id}`} className="insp-link-row world-link" data-link={l.id}>
           <span className="chip">{t(l.label)}</span>
-          <button className="link-btn ilr-title" onClick={() => void app.project.select(l.other)}>
+          <button className="link-btn ilr-title" onClick={() => void app.project.select(l.other, { open: true })}>
             {title(l)}
           </button>
           <button className="icon-btn sm" title={t("tab.remove")} aria-label={t("tab.remove")} onClick={() => void change(l.holder, (cur) => removeLink(cur, l.id))}>
@@ -234,7 +230,7 @@ export function WorldTab({ nodeId, context }: { nodeId: string; context: TabCont
             <p className="insp-hint">{t("tab.notMentioned")}</p>
           ) : (
             mentioned.map((s) => (
-              <button key={s.id} className="insp-link-row world-mention" onClick={() => void app.project.select(s.id)}>
+              <button key={s.id} className="insp-link-row world-mention" onClick={() => void app.project.select(s.id, { open: true })}>
                 <span className="ilr-title">{s.title}</span>
               </button>
             ))

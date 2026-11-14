@@ -73,7 +73,7 @@ export function MapBoard({ mapId, context, large = false }: { mapId: string; con
         <img src={url} alt="" draggable={false} />
         {pins.map(([id, pin]) => (
           <div key={id} className="world-pin" data-pin={id} style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }} onClick={(e) => e.stopPropagation()}>
-            <button className="world-pin-label" onClick={() => void app.project.select(pin.to)}>
+            <button className="world-pin-label" onClick={() => void app.project.select(pin.to, { open: true })}>
               {byId.get(pin.to)!.title}
             </button>
             <button className="world-pin-remove" title={t("map.remove")} aria-label={t("map.remove")} onClick={() => void change((cur) => removePin(cur, id))}>

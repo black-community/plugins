@@ -113,7 +113,7 @@ export function CalendarView({ context }: { context: TabContext }) {
         <section key={g.label} className="world-view-group">
           <h3 className="field-label">{g.label}</h3>
           {g.items.map((s) => (
-            <button key={s.id} className="insp-link-row world-calendar-scene" onClick={() => void app.project.select(s.id)}>
+            <button key={s.id} className="insp-link-row world-calendar-scene" onClick={() => void app.project.select(s.id, { open: true })}>
               <span className="chip">{s.label}</span>
               <span className="ilr-title">{s.title}</span>
             </button>

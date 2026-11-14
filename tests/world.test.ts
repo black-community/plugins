@@ -1,7 +1,7 @@
 // World's kinds of entry, as the book keeps them, in English and Swedish.
 import { describe, expect, it } from 'vitest'
 import { translator } from '../shared/i18n'
-import { KINDS, kindDefinitions, type Key } from '../plugins/world/src/kinds'
+import { holds, KINDS, kindDefinitions, type Key } from '../plugins/world/src/kinds'
 import en from '../plugins/world/locales/en.json'
 import sv from '../plugins/world/locales/sv.json'
 import { addLink, LINK_TYPES, linksOf, namesOf, readItem, removeLink, setNames } from '../plugins/world/src/links'
@@ -18,23 +18,37 @@ const locales = { en: en.messages, sv: sv.messages } as Record<string, Record<st
 const KIND_ID = /^[a-z0-9][a-z0-9-]{0,39}$/
 
 describe('World’s kinds', () => {
-  it('are the plan’s seven and the glossary’s terms, with valid ids, in one World section', () => {
+  it('are characters and places, the plan’s seven and the glossary’s terms, with valid ids, in one World section', () => {
     const kinds = kindDefinitions(translator<Key>(locales, 'en'))
-    expect(kinds.map((k) => k.name)).toEqual(['Faction', 'Culture', 'Religion', 'Creature', 'Artifact', 'Magic', 'Map', 'Term', 'Language'])
+    expect(kinds.map((k) => k.name)).toEqual(['Character', 'Place', 'Faction', 'Culture', 'Religion', 'Creature', 'Artifact', 'Magic', 'Map', 'Term', 'Language'])
+    // World's characters and places are the app's own kind of them, with the book's sheets, so they have no fields of their own.
+    expect(kinds.slice(0, 2)).toMatchObject([{ type: 'character', icon: 'user', fields: [] }, { type: 'place', icon: 'map-pin', fields: [] }])
+    expect(kinds.slice(2).every((k) => k.type === undefined)).toBe(true)
     for (const k of kinds) {
       expect(k.id).toMatch(KIND_ID)
       expect(k.section).toEqual({ id: 'world', name: 'World' })
       expect(new Set(k.fields).size).toBe(k.fields!.length)
     }
-    expect(kinds[0].fields).toEqual(['Leader', 'Seat', 'Goals', 'Allies', 'Enemies', 'Symbol', 'Founded'])
+    expect(kinds[2].fields).toEqual(['Leader', 'Seat', 'Goals', 'Allies', 'Enemies', 'Symbol', 'Founded'])
   })
 
   it('are written in the book’s language', () => {
     const kinds = kindDefinitions(translator<Key>(locales, 'sv-SE'))
-    expect(kinds[0]).toMatchObject({ name: 'Fraktion', plural: 'Fraktioner', section: { id: 'world', name: 'Världen' } })
-    expect(kinds[0].fields).toEqual(['Ledare', 'Säte', 'Mål', 'Allierade', 'Fiender', 'Symbol', 'Grundad'])
+    expect(kinds[0]).toMatchObject({ name: 'Karaktär', plural: 'Karaktärer' })
+    expect(kinds[2]).toMatchObject({ name: 'Fraktion', plural: 'Fraktioner', section: { id: 'world', name: 'Världen' } })
+    expect(kinds[2].fields).toEqual(['Ledare', 'Säte', 'Mål', 'Allierade', 'Fiender', 'Symbol', 'Grundad'])
     // A language World has no words for gets English.
-    expect(kindDefinitions(translator<Key>(locales, 'de'))[0].name).toBe('Faction')
+    expect(kindDefinitions(translator<Key>(locales, 'de'))[2].name).toBe('Faction')
+  })
+
+  it('list the book’s own characters and places with World’s, and entries by their kind', () => {
+    const [character, place, faction] = KINDS
+    expect(holds(character, { type: 'character' })).toBe(true)
+    expect(holds(character, { type: 'character', kind: 'world:character' })).toBe(true)
+    expect(holds(character, { type: 'place' })).toBe(false)
+    expect(holds(place, { type: 'place', kind: 'world:place' })).toBe(true)
+    expect(holds(faction, { type: 'entry', kind: 'world:faction' })).toBe(true)
+    expect(holds(faction, { type: 'entry', kind: 'world:culture' })).toBe(false)
   })
 
   it('have every word in Swedish too', () => {

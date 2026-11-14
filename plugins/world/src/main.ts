@@ -230,7 +230,8 @@ export default class World extends Plugin {
   private async copyOf(id: string): Promise<SharedCopy | null> {
     const node = await this.app.project.node(id);
     const kind = node?.kind?.startsWith("world:") ? node.kind.slice("world:".length) : null;
-    if (!node || !kind || node.inTrash) return null;
+    // Only entries: World's characters and places are shared with the series as the book's own are, by the app.
+    if (!node || !kind || node.type !== "entry" || node.inTrash) return null;
     const meta = await this.app.project.meta(id);
     const fields = Object.fromEntries(Object.entries(meta?.fields ?? {}).filter(([, v]) => v.trim()));
     return { id, kind, title: node.title, synopsis: meta?.synopsis ?? "", fields };

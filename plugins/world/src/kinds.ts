@@ -11,10 +11,17 @@ export interface WorldKind {
   name: Key;
   plural: Key;
   fields: Key[];
+  /** Makes its items ordinary characters or places, with the book's sheets for them, kept in World's section. */
+  type?: "character" | "place";
 }
 
-/** The kinds of entry, in the order they're listed. Places stay the app's own, so scenes and the timeline keep using them. */
+/**
+ * The kinds, in the order they're listed. World's characters and places are the app's own kind of character and place,
+ * so scenes, the timeline and the cast use them as they do the book's. They're only kept in World's section.
+ */
 export const KINDS: WorldKind[] = [
+  { id: "character", type: "character", icon: "user", name: "kind.character.name", plural: "kind.character.plural", fields: [] },
+  { id: "place", type: "place", icon: "map-pin", name: "kind.place.name", plural: "kind.place.plural", fields: [] },
   { id: "faction", icon: "banner", name: "kind.faction.name", plural: "kind.faction.plural", fields: ["field.faction.leader", "field.faction.seat", "field.faction.goals", "field.faction.allies", "field.faction.enemies", "field.faction.symbol", "field.faction.founded"] },
   { id: "culture", icon: "users", name: "kind.culture.name", plural: "kind.culture.plural", fields: ["field.culture.region", "field.culture.language", "field.culture.customs", "field.culture.beliefs", "field.culture.food", "field.culture.dress"] },
   { id: "religion", icon: "church", name: "kind.religion.name", plural: "kind.religion.plural", fields: ["field.religion.gods", "field.religion.clergy", "field.religion.holyPlaces", "field.religion.teachings", "field.religion.rites"] },
@@ -41,5 +48,12 @@ export function kindDefinitions(t: Translate<Key>): KindDefinition[] {
     icon: k.icon,
     fields: k.fields.map((f) => t(f)),
     section: { id: SECTION, name: t("section") },
+    ...(k.type ? { type: k.type } : {}),
   }));
 }
+
+/**
+ * Whether an item is shown under a kind in World's lists. Under its kinds of characters and places go all of them, the
+ * book's own as well as World's, since they're the same kind of thing.
+ */
+export const holds = (kind: WorldKind, node: { type: string; kind?: string }) => (kind.type ? node.type === kind.type : node.kind === `world:${kind.id}`);

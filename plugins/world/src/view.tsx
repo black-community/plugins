@@ -1,6 +1,6 @@
 import type { MetaInfo, NodeInfo } from "@black-studio/plugin";
 import { useEffect, useState } from "react";
-import { KINDS } from "./kinds";
+import { holds, KINDS } from "./kinds";
 import { linksOf, namesOf } from "./links";
 import type { TabContext } from "./tab";
 import { CalendarView } from "./calendarView";
@@ -27,8 +27,8 @@ const glimpse = (meta: MetaInfo | null) =>
     .slice(0, 3);
 
 /**
- * The World view, beside the corkboard and outliner: every entry as a card, grouped by kind, with a search and a filter
- * by what they're linked to. Clicking a card opens it, and the inspector shows its sheet and links beside the view.
+ * The World view, beside the corkboard and outliner: every entry as a card, grouped by kind. Its characters and places
+ * include the book's own, which are part of the world too. It has a search and a filter by what they're linked to. Clicking a card opens it, and the inspector shows its sheet and links beside the view.
  */
 export function WorldView({ context }: { context: TabContext }) {
   const { app, t } = context;
@@ -44,8 +44,12 @@ export function WorldView({ context }: { context: TabContext }) {
     let live = true;
     const load = async () => {
       const [n, data, off] = await Promise.all([app.project.nodes(), app.project.itemsWithData?.() ?? ({} as Record<string, unknown>), context.kindsOff()]);
-      // Entries of a kind the writer turned off aren't shown.
-      const entries = n.filter((x) => x.type === "entry" && x.kind?.startsWith("world:") && !off.includes(x.kind.slice("world:".length)) && !x.inTrash);
+      // World's entries, characters and places, except of a kind the writer turned off, and the book's own characters and places.
+      const entries = n.filter(
+        (x) =>
+          !x.inTrash &&
+          (x.kind?.startsWith("world:") ? !off.includes(x.kind.slice("world:".length)) : x.type === "character" || x.type === "place"),
+      );
       const metas = await Promise.all(entries.map((e) => app.project.meta(e.id)));
       if (!live) return;
       setNodes(n);
@@ -68,6 +72,8 @@ export function WorldView({ context }: { context: TabContext }) {
     .sort((a, b) => a.title.localeCompare(b.title));
   const linked = linkedTo ? new Set(linksOf(linkedTo, all, exists).map((l) => l.other)) : null;
   const shown = (cards ?? []).filter((c) => matches(c, query) && (!linked || linked.has(c.node.id)));
+  /** The groups of cards, by World's kinds. Characters and places include the book's own. */
+  const groups = KINDS.map((kind) => ({ id: kind.id, label: t(kind.plural), has: (n: NodeInfo) => holds(kind, n) }));
 
   return (
     <div className="world-view">
@@ -117,15 +123,15 @@ export function WorldView({ context }: { context: TabContext }) {
       ) : shown.length === 0 ? (
         <p className="insp-hint world-view-empty">{t("view.noMatch")}</p>
       ) : (
-        KINDS.map((kind) => {
-          const group = shown.filter((c) => c.node.kind === `world:${kind.id}`).sort((a, b) => a.node.title.localeCompare(b.node.title));
+        groups.map((kind) => {
+          const group = shown.filter((c) => kind.has(c.node)).sort((a, b) => a.node.title.localeCompare(b.node.title));
           if (!group.length) return null;
           return (
             <section key={kind.id} className="world-view-group" data-kind={kind.id}>
-              <h3 className="field-label">{t(kind.plural)}</h3>
+              <h3 className="field-label">{kind.label}</h3>
               <div className="world-cards">
                 {group.map((c) => (
-                  <button key={c.node.id} className="world-card" data-entry={c.node.id} onClick={() => void app.project.select(c.node.id)}>
+                  <button key={c.node.id} className="world-card" data-entry={c.node.id} onClick={() => void app.project.select(c.node.id, { open: true })}>
                     <strong>{c.node.title}</strong>
                     {c.names && <span className="world-card-names">{c.names}</span>}
                     {c.meta?.synopsis && <span className="world-card-synopsis">{c.meta.synopsis}</span>}
