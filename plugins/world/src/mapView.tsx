@@ -1,13 +1,13 @@
 import type { NodeInfo } from "@black-studio/plugin";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { MapBoard } from "./mapBoard";
 import type { TabContext } from "./tab";
 
 /**
- * The Map view: one of the world's maps, as large as the view, with its pins. With several maps, the writer picks one.
- * Opening a map from an item's World tab shows it here.
+ * The World view's Maps tab: one of the world's maps, as large as the view, with its pins. The maps are named in a row
+ * above it, to pick another. Opening a map from an item's World tab shows it here.
  */
-export function MapView({ context }: { context: TabContext }) {
+export function MapView({ context, modes }: { context: TabContext; modes: ReactNode }) {
   const { app, t } = context;
   const [maps, setMaps] = useState<NodeInfo[] | null>(null);
   const [chosen, setChosen] = useState(context.currentMap());
@@ -29,33 +29,42 @@ export function MapView({ context }: { context: TabContext }) {
   }, []);
 
   if (maps === null) return null;
-  if (!maps.length) return <p className="insp-hint world-view-empty world-map-view">{t("mapView.none")}</p>;
+  if (!maps.length)
+    return (
+      <div className="world-view">
+        <div className="world-view-bar">{modes}</div>
+        <p className="insp-hint world-view-empty">{t("mapView.none")}</p>
+      </div>
+    );
   const map = maps.find((m) => m.id === chosen) ?? maps[0];
   return (
-    <div className="world-map-view">
+    <div className="world-view world-map-view">
       <div className="world-view-bar">
-        <h2>{map.title}</h2>
-        {maps.length > 1 && (
-          <select
-            className="select"
-            aria-label={t("mapView.choose")}
-            value={map.id}
-            onChange={(e) => {
-              context.showMap(e.target.value);
-              setChosen(e.target.value);
-            }}
-          >
-            {maps.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.title}
-              </option>
-            ))}
-          </select>
-        )}
-        <button className="btn sm" onClick={() => void app.project.select(map.id, { open: true })}>
+        {modes}
+        <span className="world-bar-gap" />
+        <button className="btn ghost sm" onClick={() => void app.project.select(map.id, { open: true })}>
           {t("mapView.sheet")}
         </button>
       </div>
+      {/* The world's maps by name, as the Entries tab lists its kinds: the one shown is marked. */}
+      <nav className="world-jump" aria-label={t("mapView.choose")}>
+        {maps.map((m) => (
+          <button
+            key={m.id}
+            className="world-jump-kind"
+            aria-current={m.id === map.id ? "true" : undefined}
+            onClick={() => {
+              if (m.id === map.id) return;
+              context.showMap(m.id);
+              setChosen(m.id);
+              // Another map is something else on screen, so nothing is picked on it yet.
+              app.ui.clearPick?.();
+            }}
+          >
+            {m.title}
+          </button>
+        ))}
+      </nav>
       <MapBoard key={map.id} mapId={map.id} context={context} large />
     </div>
   );

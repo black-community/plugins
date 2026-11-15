@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Translate } from "../../../shared/i18n";
 import { monthsText, parseMonths, worldDate, yearLabel, type WorldCalendar } from "./calendar";
 import type { Key } from "./kinds";
@@ -50,13 +50,15 @@ interface Dated {
 }
 
 /**
- * The scenes in the world's own calendar, year by year and month by month, from their story time. A book that gives
+ * The World view's Calendar tab: the scenes in the world's own calendar, year by year and month by month, from their story time. A book that gives
  * dates rather than day numbers, with no day 1 set for the series, counts from its earliest date.
  */
-export function CalendarView({ context }: { context: TabContext }) {
+export function CalendarView({ context, modes }: { context: TabContext; modes: ReactNode }) {
   const { app, t } = context;
   const [calendar, setCalendar] = useState<WorldCalendar | null | undefined>(undefined);
   const [scenes, setScenes] = useState<Dated[]>([]);
+  /** The scene picked here, which the side panel shows. */
+  const [picked, setPicked] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -88,38 +90,58 @@ export function CalendarView({ context }: { context: TabContext }) {
   }, []);
 
   if (calendar === undefined) return null;
-  if (!calendar)
-    return (
-      <div className="world-calendar">
-        <p className="insp-hint">{t("calendar.none")}</p>
-        <button className="btn sm" onClick={() => context.editCalendar()}>
-          {t("calendar.setUp")}
-        </button>
-      </div>
-    );
-  if (!scenes.length) return <p className="insp-hint world-view-empty">{t("calendar.noScenes")}</p>;
 
   /** The scenes, grouped by year and month in order. */
   const groups: { label: string; items: (Dated & { label: string })[] }[] = [];
-  for (const s of scenes) {
-    const d = worldDate(s.day, calendar);
-    const label = `${calendar.months[d.month].name} · ${yearLabel(d.year, calendar)}`;
+  for (const s of calendar ? scenes : []) {
+    const d = worldDate(s.day, calendar!);
+    const label = `${calendar!.months[d.month].name} · ${yearLabel(d.year, calendar!)}`;
     if (groups.at(-1)?.label !== label) groups.push({ label, items: [] });
-    groups.at(-1)!.items.push({ ...s, label: t("calendar.day", { day: String(d.day), month: calendar.months[d.month].name }) });
+    groups.at(-1)!.items.push({ ...s, label: t("calendar.day", { day: String(d.day), month: calendar!.months[d.month].name }) });
   }
   return (
-    <div className="world-calendar">
-      {groups.map((g) => (
-        <section key={g.label} className="world-view-group">
-          <h3 className="field-label">{g.label}</h3>
-          {g.items.map((s) => (
-            <button key={s.id} className="insp-link-row world-calendar-scene" onClick={() => void app.project.select(s.id, { open: true })}>
-              <span className="chip">{s.label}</span>
-              <span className="ilr-title">{s.title}</span>
-            </button>
-          ))}
-        </section>
-      ))}
+    <div className="world-view world-calendar">
+      <div className="world-view-bar">
+        {modes}
+        <span className="world-bar-gap" />
+        <button className="btn ghost sm" onClick={() => context.editCalendar()}>
+          {calendar ? t("calendar.edit") : t("calendar.setUp")}
+        </button>
+      </div>
+      {!calendar ? (
+        <p className="insp-hint world-view-empty">{t("calendar.none")}</p>
+      ) : !scenes.length ? (
+        <p className="insp-hint world-view-empty">{t("calendar.noScenes")}</p>
+      ) : (
+        groups.map((g) => (
+          <section key={g.label} className="world-view-group">
+            <h3 className="field-label">{g.label}</h3>
+            {g.items.map((s, i) => (
+              <button
+                key={s.id}
+                className={`insp-link-row world-calendar-scene${picked === s.id ? " picked" : ""}`}
+                title={t("view.cardHint")}
+                aria-pressed={picked === s.id}
+                // A click shows the scene in the side panel, and a double-click or Enter opens it, as on the timeline.
+                onClick={() => {
+                  setPicked(s.id);
+                  void app.project.select(s.id);
+                }}
+                onDoubleClick={() => void app.project.select(s.id, { open: true })}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  void app.project.select(s.id, { open: true });
+                }}
+              >
+                {/* A day's date once, beside its first scene. */}
+                <span className="world-calendar-day">{g.items[i - 1]?.day === s.day ? "" : s.label}</span>
+                <span className="ilr-title">{s.title}</span>
+              </button>
+            ))}
+          </section>
+        ))
+      )}
     </div>
   );
 }

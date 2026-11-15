@@ -8,12 +8,11 @@ import { bibleHtml, bibleMarkdown, type BibleInput } from "./bible";
 import { glossaryWords } from "./glossary";
 import { readShared, withCopies, type SharedCopy } from "./sharing";
 import { mentionFinder, otherNames, type Mention, type Name } from "./mentions";
-import { linkable, WorldTab, type TabContext } from "./tab";
+import { linkable, WorldTab, type TabContext, type ViewMode } from "./tab";
 import { WorldView } from "./view";
 import { KindsPicker } from "./kindsPicker";
 import { CalendarDialog } from "./calendarView";
 import { readCalendar, type WorldCalendar } from "./calendar";
-import { MapView } from "./mapView";
 import { worldChecks } from "./checks";
 
 /** The World view's icon: a globe, drawn like the app's own icons. */
@@ -24,16 +23,6 @@ const GlobeIcon = ({ size = 16 }: { size?: number }) =>
     createElement("circle", { cx: 12, cy: 12, r: 10 }),
     createElement("path", { d: "M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" }),
     createElement("path", { d: "M2 12h20" }),
-  );
-
-/** The Map view's icon: a folded map, drawn like the app's own icons. */
-const MapIcon = ({ size = 16 }: { size?: number }) =>
-  createElement(
-    "svg",
-    { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-    createElement("path", { d: "M14.1 5.4 9.9 3.3a2 2 0 0 0-1.8 0L3.6 5.6A1 1 0 0 0 3 6.5v13a1 1 0 0 0 1.4.9l3.7-1.8a2 2 0 0 1 1.8 0l4.2 2.1a2 2 0 0 0 1.8 0l4.5-2.3a1 1 0 0 0 .6-.9v-13a1 1 0 0 0-1.4-.9l-3.7 1.8a2 2 0 0 1-1.8 0z" }),
-    createElement("path", { d: "M15 5.8v15" }),
-    createElement("path", { d: "M9 3.2v15" }),
   );
 
 /** An entry, as the marks in the text and the suggestions need it. */
@@ -60,8 +49,10 @@ export default class World extends Plugin {
   private indexing: Promise<void> | null = null;
   /** The glossary's words already given to the book's dictionary, so they're only given once. */
   private taught = new Set<string>();
-  /** The map the Map view shows: the last one opened. */
+  /** The map the World view's Maps tab shows: the last one opened. */
   private shownMap = "";
+  /** The World view's tab, kept while the writer is elsewhere. */
+  private viewMode: ViewMode = "entries";
 
   async onload() {
     this.t = translator<Key>(locales, this.app.language);
@@ -99,12 +90,17 @@ export default class World extends Plugin {
       editCalendar: () => void this.editCalendar(),
       openMap: (mapId) => {
         this.shownMap = mapId;
-        this.app.ui.openView("map");
+        this.viewMode = "maps";
+        this.app.ui.openView("world");
         this.watchers.forEach((w) => w());
       },
       currentMap: () => this.shownMap,
       showMap: (mapId) => {
         this.shownMap = mapId;
+      },
+      viewMode: () => this.viewMode,
+      setViewMode: (mode) => {
+        this.viewMode = mode;
       },
       sharing: {
         inSeries: async () => !!(await this.app.project.info())?.series,
@@ -118,8 +114,14 @@ export default class World extends Plugin {
       when: (_id, node) => linkable(node),
       render: (nodeId) => createElement(WorldTab, { key: nodeId, nodeId, context }),
     });
-    this.addView({ id: "world", name: t("view.name"), icon: GlobeIcon, render: () => createElement(WorldView, { context }) });
-    this.addView({ id: "map", name: t("mapView.name"), icon: MapIcon, render: () => createElement(MapView, { context }) });
+    this.addView({
+      id: "world",
+      name: t("view.name"),
+      icon: GlobeIcon,
+      render: () => createElement(WorldView, { context }),
+      // What the inspector beside it says until the writer picks something.
+      inspector: { hint: t("view.panelHint") },
+    });
 
     // The entries' names in the text, with what each is. Its menu opens the entry.
     this.addHighlighter({

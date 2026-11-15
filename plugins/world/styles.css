@@ -12,6 +12,32 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.world-tab .world-link-type {
+  display: block;
+  margin: 10px 0 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.world-tab .world-link-to {
+  font: inherit;
+  color: var(--text);
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  cursor: pointer;
+}
+.world-tab .world-link-to:hover {
+  color: var(--accent);
+}
+@media (hover: hover) {
+  .world-tab .world-link .icon-btn {
+    opacity: 0;
+  }
+  .world-tab .world-link:hover .icon-btn,
+  .world-tab .world-link .icon-btn:focus-visible {
+    opacity: 1;
+  }
+}
 .world-tab .world-add {
   display: flex;
   flex-wrap: wrap;
@@ -38,28 +64,68 @@
 .world-view-bar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
-  margin-bottom: 16px;
+  min-height: 36px;
+  margin-bottom: 14px;
 }
 .world-view-bar .input {
   flex: 1 1 14em;
   min-width: 0;
 }
+.world-view-bar .select {
+  flex: 0 1 15em;
+  width: auto;
+  min-width: 0;
+}
+.world-bar-gap {
+  flex: 1;
+}
+/* The kinds with how many of each, to jump to them. */
+.world-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: -4px 0 18px;
+}
+.world-jump-kind {
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text-2);
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  cursor: pointer;
+}
+.world-jump-kind:hover {
+  color: var(--accent);
+}
+.world-jump-kind[aria-current] {
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.world-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: normal;
+}
 .world-view-group {
-  margin-bottom: 20px;
+  margin-bottom: 24px;
+  scroll-margin-top: 8px;
 }
 .world-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   gap: 10px;
-  margin-top: 6px;
+  margin-top: 8px;
 }
 .world-card {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 10px 12px 11px;
   text-align: left;
   color: var(--text-2);
   background: var(--panel);
@@ -67,27 +133,67 @@
   border-radius: var(--radius-sm);
   font: inherit;
   font-size: 13px;
+  line-height: 1.4;
   cursor: pointer;
 }
 .world-card:hover {
   border-color: var(--accent);
   color: var(--text);
 }
+.world-card.picked {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--text);
+}
+.world-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
 .world-card strong {
+  flex: 1;
+  min-width: 0;
   color: var(--text);
   font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.world-card-names,
-.world-card-field em {
+/* World's own characters and places, beside the book's. */
+.world-card-own {
+  flex: none;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--info);
+}
+.world-card-names {
   color: var(--muted);
-  font-style: normal;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.world-card-synopsis,
-.world-card-field {
+.world-card-synopsis {
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+}
+.world-card-field {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.world-card-field em {
+  color: var(--muted);
+  font-style: normal;
+}
+.world-card-synopsis + .world-card-field,
+.world-card-names + .world-card-field {
+  margin-top: 3px;
 }
 
 /* The dialog for the kinds in a world. */
@@ -121,21 +227,6 @@
   height: auto;
   user-select: none;
 }
-/* The Map view: the map as large as the view allows. */
-.world-map-view {
-  padding: 16px 20px 24px;
-  height: 100%;
-  box-sizing: border-box;
-  overflow: auto;
-}
-.world-map-view .world-view-bar {
-  align-items: center;
-}
-.world-map-view h2 {
-  margin: 0;
-  font-size: 18px;
-  flex: 1;
-}
 .world-map.large .world-map-frame img {
   max-height: calc(100vh - 220px);
   width: auto;
@@ -143,29 +234,67 @@
 .world-map.large .world-pin-label {
   font-size: 13px;
 }
+/* A pin is a point on the map, its dot centred on it, with its name above. Near an edge the name turns inwards,
+   and near the top it goes below, so it's never cut off. */
 .world-pin {
   position: absolute;
-  transform: translate(-50%, -100%);
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  line-height: 1.2;
-  cursor: default;
+  width: 0;
+  height: 0;
 }
 .world-pin::after {
   content: "";
   position: absolute;
-  left: 50%;
-  bottom: -5px;
+  left: -3.5px;
+  top: -3.5px;
   width: 7px;
   height: 7px;
-  margin-left: -3.5px;
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 0 2px var(--bg, #000);
 }
 .world-pin.pending::after {
   background: var(--info);
+}
+/* The pin picked, whose item the side panel shows. */
+.world-pin.picked::after {
+  box-shadow: 0 0 0 2px var(--bg, #000), 0 0 0 4px var(--accent);
+}
+.world-pin.picked .world-pin-label {
+  border-color: var(--accent);
+}
+.world-pin-body {
+  position: absolute;
+  bottom: 6px;
+  left: 0;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  line-height: 1.2;
+}
+.world-pin.near-left .world-pin-body {
+  transform: translateX(-10px);
+}
+.world-pin.near-right .world-pin-body {
+  transform: translateX(calc(-100% + 10px));
+}
+.world-pin.near-top .world-pin-body {
+  bottom: auto;
+  top: 6px;
+}
+/* In the small map in the World tab, only the dots, each name shown as the pointer comes to it. */
+.world-map:not(.large) .world-pin::after {
+  cursor: pointer;
+}
+.world-map:not(.large) .world-pin-body {
+  bottom: 3px;
+  z-index: 1;
+}
+.world-map:not(.large) .world-pin.near-top .world-pin-body {
+  top: 3px;
+}
+.world-map:not(.large) .world-pin:not(:hover) .world-pin-body {
+  display: none;
 }
 .world-pin-label,
 .world-pin-remove {
@@ -199,11 +328,23 @@
   gap: 4px;
 }
 .world-calendar-scene {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: 7.5em 1fr;
+  align-items: baseline;
+  gap: 12px;
   width: 100%;
   text-align: left;
+}
+.world-calendar-scene.picked {
+  background: var(--accent-soft, color-mix(in srgb, var(--accent) 12%, transparent));
+}
+.world-calendar-scene.picked .ilr-title {
+  color: var(--text);
+}
+.world-calendar-day {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
 }
 .world-view-modes {
   display: flex;

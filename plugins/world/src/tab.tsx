@@ -8,6 +8,9 @@ import type { WorldCalendar } from "./calendar";
 import { mapsWith } from "./maps";
 import { MapBoard } from "./mapBoard";
 
+/** The World view's tabs: the entries as cards, the maps, or the scenes in the world's calendar. */
+export type ViewMode = "entries" | "maps" | "calendar";
+
 /** What the tab needs from the plugin: the app, its words in the writer's language, and word of changes. */
 export interface TabContext {
   app: App;
@@ -21,11 +24,14 @@ export interface TabContext {
   /** The world's calendar, and the dialog to set it up. */
   calendar(): Promise<WorldCalendar | null>;
   editCalendar(): void;
-  /** Shows a map in the Map view. */
+  /** Opens the World view on its Maps tab, showing this map. */
   openMap(mapId: string): void;
-  /** The map the Map view shows, and choosing another there. */
+  /** The map the Maps tab shows, and choosing another there. */
   currentMap(): string;
   showMap(mapId: string): void;
+  /** The World view's tab, kept while the writer is elsewhere, and choosing another. */
+  viewMode(): ViewMode;
+  setViewMode(mode: ViewMode): void;
   /** Sharing entries with the series, whose bible shows them. */
   sharing: {
     inSeries(): Promise<boolean>;
@@ -165,15 +171,18 @@ export function WorldTab({ nodeId, context }: { nodeId: string; context: TabCont
       )}
       <span className="field-label">{t("tab.links")}</span>
       {links.length === 0 && <p className="insp-hint">{t("tab.none")}</p>}
-      {links.map((l) => (
-        <div key={`${l.holder}:${l.id}`} className="insp-link-row world-link" data-link={l.id}>
-          <span className="chip">{t(l.label)}</span>
-          <button className="link-btn ilr-title" onClick={() => void app.project.select(l.other, { open: true })}>
-            {title(l)}
-          </button>
-          <button className="icon-btn sm" title={t("tab.remove")} aria-label={t("tab.remove")} onClick={() => void change(l.holder, (cur) => removeLink(cur, l.id))}>
-            ×
-          </button>
+      {links.map((l, i) => (
+        <div key={`${l.holder}:${l.id}`}>
+          {/* Links of one kind under one heading, rather than its name on each. */}
+          {links[i - 1]?.label !== l.label && <span className="world-link-type">{t(l.label)}</span>}
+          <div className="insp-link-row world-link" data-link={l.id}>
+            <button className="ilr-title world-link-to" onClick={() => void app.project.select(l.other, { open: true })}>
+              {title(l)}
+            </button>
+            <button className="icon-btn sm" title={t("tab.remove")} aria-label={t("tab.remove")} onClick={() => void change(l.holder, (cur) => removeLink(cur, l.id))}>
+              ×
+            </button>
+          </div>
         </div>
       ))}
       {groups.length > 0 && (

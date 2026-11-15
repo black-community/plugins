@@ -4,8 +4,12 @@ import { newLinkId } from "./links";
 import { addPin, readPins, removePin } from "./maps";
 import { targetGroups, type TabContext } from "./tab";
 
+/** Which edges of the map a pin is near, so its name turns away from them (see .world-pin in styles.css). */
+const near = (pin: { x: number; y: number }) =>
+  (pin.x < 0.12 ? " near-left" : pin.x > 0.82 ? " near-right" : "") + (pin.y < 0.1 ? " near-top" : "");
+
 /**
- * A map with its pins: the map entry's picture, each pin a name that opens what it marks. Clicking the map puts a pin
+ * A map with its pins: the map entry's picture, each pin a name that picks what it marks, or opens it on a double-click. Clicking the map puts a pin
  * there, once the writer says what it marks. In the map's World tab, and larger in a dialog.
  */
 export function MapBoard({ mapId, context, large = false }: { mapId: string; context: TabContext; large?: boolean }) {
@@ -15,6 +19,14 @@ export function MapBoard({ mapId, context, large = false }: { mapId: string; con
   const [all, setAll] = useState<Record<string, unknown>>({});
   const [pending, setPending] = useState<{ x: number; y: number } | null>(null);
   const [to, setTo] = useState("");
+  /** The pin picked here, whose item the side panel shows. */
+  const [picked, setPicked] = useState<string | null>(null);
+  /** A click on a pin picks what it marks, and a double-click opens it. */
+  const pick = (pinId: string, itemId: string) => {
+    setPicked(pinId);
+    void app.project.select(itemId);
+  };
+  const open = (itemId: string) => void app.project.select(itemId, { open: true });
   const frame = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -72,13 +84,40 @@ export function MapBoard({ mapId, context, large = false }: { mapId: string; con
       >
         <img src={url} alt="" draggable={false} />
         {pins.map(([id, pin]) => (
-          <div key={id} className="world-pin" data-pin={id} style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }} onClick={(e) => e.stopPropagation()}>
-            <button className="world-pin-label" onClick={() => void app.project.select(pin.to, { open: true })}>
-              {byId.get(pin.to)!.title}
-            </button>
-            <button className="world-pin-remove" title={t("map.remove")} aria-label={t("map.remove")} onClick={() => void change((cur) => removePin(cur, id))}>
-              ×
-            </button>
+          <div
+            key={id}
+            className={`world-pin${near(pin)}${picked === id ? " picked" : ""}`}
+            data-pin={id}
+            style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }}
+            onClick={(e) => {
+              e.stopPropagation();
+              // The dot itself does what its name does.
+              if (e.target === e.currentTarget) pick(id, pin.to);
+            }}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              if (e.target === e.currentTarget) open(pin.to);
+            }}
+          >
+            <span className="world-pin-body">
+              <button
+                className="world-pin-label"
+                title={t("view.cardHint")}
+                aria-pressed={picked === id}
+                onClick={() => pick(id, pin.to)}
+                onDoubleClick={() => open(pin.to)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  open(pin.to);
+                }}
+              >
+                {byId.get(pin.to)!.title}
+              </button>
+              <button className="world-pin-remove" title={t("map.remove")} aria-label={t("map.remove")} onClick={() => void change((cur) => removePin(cur, id))}>
+                ×
+              </button>
+            </span>
           </div>
         ))}
         {pending && <div className="world-pin pending" style={{ left: `${pending.x * 100}%`, top: `${pending.y * 100}%` }} />}

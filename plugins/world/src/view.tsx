@@ -1,9 +1,10 @@
 import type { MetaInfo, NodeInfo } from "@black-studio/plugin";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { holds, KINDS } from "./kinds";
 import { linksOf, namesOf } from "./links";
-import type { TabContext } from "./tab";
+import type { TabContext, ViewMode } from "./tab";
 import { CalendarView } from "./calendarView";
+import { MapView } from "./mapView";
 
 /** An entry as a card shows it. */
 interface Card {
@@ -20,25 +21,66 @@ const matches = (card: Card, query: string) => {
   return texts.some((text) => text.toLocaleLowerCase().includes(q));
 };
 
-/** The first filled fields of a card, to show under its name. */
+/** The first filled fields of a card, to show under its synopsis. */
 const glimpse = (meta: MetaInfo | null) =>
   Object.entries(meta?.fields ?? {})
     .filter(([, v]) => v.trim())
-    .slice(0, 3);
+    .slice(0, 2);
+
+/** The World view's tabs and their names. */
+const MODES = [
+  ["entries", "view.mode.entries"],
+  ["maps", "view.mode.maps"],
+  ["calendar", "view.mode.calendar"],
+] as const;
 
 /**
- * The World view, beside the corkboard and outliner: every entry as a card, grouped by kind. Its characters and places
- * include the book's own, which are part of the world too. It has a search and a filter by what they're linked to. Clicking a card opens it, and the inspector shows its sheet and links beside the view.
+ * The World view, with the book's other views: the world's entries as cards, its maps, or the scenes in its calendar,
+ * on three tabs. The tab is kept while the writer is elsewhere, and opening a map from an item's World tab shows it on
+ * the Maps tab.
  */
 export function WorldView({ context }: { context: TabContext }) {
+  const { app, t } = context;
+  const [mode, setMode] = useState<ViewMode>(context.viewMode());
+
+  useEffect(() => context.watch(() => setMode(context.viewMode())), []);
+
+  const choose = (m: ViewMode) => {
+    if (m === mode) return;
+    context.setViewMode(m);
+    setMode(m);
+    // Each tab shows something else, so what was picked on the last one isn't shown beside this one.
+    app.ui.clearPick?.();
+  };
+  const modes = (
+    <div className="segmented world-view-modes" role="group">
+      {MODES.map(([m, label]) => (
+        <button key={m} aria-pressed={mode === m} onClick={() => choose(m)}>
+          {t(label)}
+        </button>
+      ))}
+    </div>
+  );
+  if (mode === "maps") return <MapView context={context} modes={modes} />;
+  if (mode === "calendar") return <CalendarView context={context} modes={modes} />;
+  return <EntriesView context={context} modes={modes} />;
+}
+
+/**
+ * Every entry as a card, grouped by kind. Characters and places include the book's own, which are part of the world
+ * too; World's own are marked. It has a search, a filter by what they're linked to, and a row of the kinds with how
+ * many of each, to jump to them. Clicking a card shows its sheet and links in the side panel, and double-clicking opens it.
+ */
+function EntriesView({ context, modes }: { context: TabContext; modes: ReactNode }) {
   const { app, t } = context;
   const [cards, setCards] = useState<Card[] | null>(null);
   const [nodes, setNodes] = useState<NodeInfo[]>([]);
   const [all, setAll] = useState<Record<string, unknown>>({});
   const [query, setQuery] = useState("");
-  /** The entries as cards, or the scenes in the world's calendar. */
-  const [mode, setMode] = useState<"entries" | "calendar">("entries");
   const [linkedTo, setLinkedTo] = useState("");
+  /** The card picked here, which the side panel shows beside the view. */
+  const [picked, setPicked] = useState<string | null>(null);
+  const view = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let live = true;
@@ -72,26 +114,18 @@ export function WorldView({ context }: { context: TabContext }) {
     .sort((a, b) => a.title.localeCompare(b.title));
   const linked = linkedTo ? new Set(linksOf(linkedTo, all, exists).map((l) => l.other)) : null;
   const shown = (cards ?? []).filter((c) => matches(c, query) && (!linked || linked.has(c.node.id)));
-  /** The groups of cards, by World's kinds. Characters and places include the book's own. */
-  const groups = KINDS.map((kind) => ({ id: kind.id, label: t(kind.plural), has: (n: NodeInfo) => holds(kind, n) }));
+  /** The groups of cards, by World's kinds, leaving out those with nothing to show. */
+  const groups = KINDS.map((kind) => ({
+    id: kind.id,
+    label: t(kind.plural),
+    cards: shown.filter((c) => holds(kind, c.node)).sort((a, b) => a.node.title.localeCompare(b.node.title)),
+  })).filter((g) => g.cards.length);
+  const jump = (id: string) => view.current?.querySelector(`[data-kind="${id}"]`)?.scrollIntoView({ block: "start" });
 
   return (
-    <div className="world-view">
+    <div className="world-view" ref={view}>
       <div className="world-view-bar">
-        <div className="segmented world-view-modes">
-          <button aria-pressed={mode === "entries"} onClick={() => setMode("entries")}>
-            {t("calendar.entries")}
-          </button>
-          <button aria-pressed={mode === "calendar"} onClick={() => setMode("calendar")}>
-            {t("calendar.tab")}
-          </button>
-        </div>
-        {mode === "calendar" ? (
-          <button className="btn sm" onClick={() => context.editCalendar()}>
-            {t("calendar.edit")}
-          </button>
-        ) : (
-          <>
+        {modes}
         <input
           className="input selectable"
           type="search"
@@ -100,9 +134,6 @@ export function WorldView({ context }: { context: TabContext }) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <button className="btn sm" onClick={() => context.chooseKinds()}>
-          {t("kinds.button")}
-        </button>
         {linkedItems.length > 0 && (
           <select className="select" aria-label={t("view.linkedTo")} value={linkedTo} onChange={(e) => setLinkedTo(e.target.value)}>
             <option value="">{t("view.anyLink")}</option>
@@ -113,26 +144,58 @@ export function WorldView({ context }: { context: TabContext }) {
             ))}
           </select>
         )}
-          </>
-        )}
+        <button className="btn ghost sm" onClick={() => context.chooseKinds()}>
+          {t("kinds.button")}
+        </button>
       </div>
-      {mode === "calendar" ? (
-        <CalendarView context={context} />
-      ) : cards === null ? null : cards.length === 0 ? (
+      {cards === null ? null : cards.length === 0 ? (
         <p className="insp-hint world-view-empty">{t("view.empty")}</p>
       ) : shown.length === 0 ? (
         <p className="insp-hint world-view-empty">{t("view.noMatch")}</p>
       ) : (
-        groups.map((kind) => {
-          const group = shown.filter((c) => kind.has(c.node)).sort((a, b) => a.node.title.localeCompare(b.node.title));
-          if (!group.length) return null;
-          return (
-            <section key={kind.id} className="world-view-group" data-kind={kind.id}>
-              <h3 className="field-label">{kind.label}</h3>
+        <>
+          {groups.length > 1 && (
+            <nav className="world-jump" aria-label={t("view.jump")}>
+              {groups.map((g) => (
+                <button key={g.id} className="world-jump-kind" onClick={() => jump(g.id)}>
+                  {g.label} <span className="world-count">{g.cards.length}</span>
+                </button>
+              ))}
+            </nav>
+          )}
+          {groups.map((g) => (
+            <section key={g.id} className="world-view-group" data-kind={g.id}>
+              <h3 className="field-label">
+                {g.label} <span className="world-count">{g.cards.length}</span>
+              </h3>
               <div className="world-cards">
-                {group.map((c) => (
-                  <button key={c.node.id} className="world-card" data-entry={c.node.id} onClick={() => void app.project.select(c.node.id, { open: true })}>
-                    <strong>{c.node.title}</strong>
+                {g.cards.map((c) => (
+                  <button
+                    key={c.node.id}
+                    className={`world-card${picked === c.node.id ? " picked" : ""}`}
+                    data-entry={c.node.id}
+                    title={t("view.cardHint")}
+                    aria-pressed={picked === c.node.id}
+                    // A click shows it in the side panel, beside the cards. A double-click or Enter opens it.
+                    onClick={() => {
+                      setPicked(c.node.id);
+                      void app.project.select(c.node.id);
+                    }}
+                    onDoubleClick={() => void app.project.select(c.node.id, { open: true })}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter") return;
+                      e.preventDefault();
+                      void app.project.select(c.node.id, { open: true });
+                    }}
+                  >
+                    <span className="world-card-head">
+                      <strong>{c.node.title}</strong>
+                      {c.node.kind?.startsWith("world:") && (c.node.type === "character" || c.node.type === "place") && (
+                        <span className="world-card-own" title={t("view.ownHint")}>
+                          {t("section")}
+                        </span>
+                      )}
+                    </span>
                     {c.names && <span className="world-card-names">{c.names}</span>}
                     {c.meta?.synopsis && <span className="world-card-synopsis">{c.meta.synopsis}</span>}
                     {glimpse(c.meta).map(([field, value]) => (
@@ -144,8 +207,8 @@ export function WorldView({ context }: { context: TabContext }) {
                 ))}
               </div>
             </section>
-          );
-        })
+          ))}
+        </>
       )}
     </div>
   );
