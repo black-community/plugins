@@ -8,7 +8,7 @@ import { bibleHtml, bibleMarkdown, type BibleInput } from "./bible";
 import { glossaryWords } from "./glossary";
 import { readShared, withCopies, type SharedCopy } from "./sharing";
 import { mentionFinder, otherNames, type Mention, type Name } from "./mentions";
-import { linkable, WorldTab, type TabContext, type ViewMode } from "./tab";
+import { linkable, WorldTab, type Change, type TabContext, type ViewMode } from "./tab";
 import { WorldView } from "./view";
 import { KindsPicker } from "./kindsPicker";
 import { CalendarDialog } from "./calendarView";
@@ -41,12 +41,18 @@ interface Known {
 export default class World extends Plugin {
   private t!: Translate<Key>;
   /** The open World tabs and view, told when items or their World data change, here or on another device. */
-  private watchers = new Set<() => void>();
+  private watchers = new Set<(what: Set<Change>) => void>();
+  /** The changes heard since the watchers were last told, so many at once (a pin, a link both ways) tell them once. */
+  private heard = new Set<Change>();
+  /** The views that mark what's picked, told when the pick changes. */
+  private pickWatchers = new Set<() => void>();
   /** The entries' names, kept in memory, so marking a paragraph or answering a keystroke doesn't wait. */
   private names: Name[] = [];
   private known = new Map<string, Known>();
   private find: (text: string) => Mention[] = () => [];
   private indexing: Promise<void> | null = null;
+  /** Whether a change came while the names were being read, so they're read once more. */
+  private indexAgain = false;
   /** The glossary's words already given to the book's dictionary, so they're only given once. */
   private taught = new Set<string>();
   /** The map the World view's Maps tab shows: the last one opened. */
@@ -57,14 +63,17 @@ export default class World extends Plugin {
   async onload() {
     this.t = translator<Key>(locales, this.app.language);
     const t = this.t;
-    const changed = () => {
-      this.watchers.forEach((w) => w());
+    this.on("item-data-change", () => {
+      this.tell("items");
       void this.index();
-    };
-    this.on("item-data-change", changed);
-    this.on("nodes-change", changed);
+    });
+    this.on("nodes-change", () => {
+      this.tell("nodes");
+      void this.index();
+    });
+    this.on("pick-change", () => this.pickWatchers.forEach((w) => w()));
     this.on("shared-data-change", () => {
-      this.watchers.forEach((w) => w());
+      this.tell("shared");
       // The kinds turned on or off may have changed on another device.
       void this.define();
       void this.index();
@@ -84,6 +93,11 @@ export default class World extends Plugin {
         this.watchers.add(callback);
         return () => this.watchers.delete(callback);
       },
+      picked: () => this.app.ui.picked?.() ?? null,
+      watchPick: (callback) => {
+        this.pickWatchers.add(callback);
+        return () => this.pickWatchers.delete(callback);
+      },
       chooseKinds: () => this.chooseKinds(),
       kindsOff: () => this.kindsOff(),
       calendar: async () => readCalendar(await this.app.project.getSharedData?.().catch(() => undefined)),
@@ -92,7 +106,7 @@ export default class World extends Plugin {
         this.shownMap = mapId;
         this.viewMode = "maps";
         this.app.ui.openView("world");
-        this.watchers.forEach((w) => w());
+        this.tell("view");
       },
       currentMap: () => this.shownMap,
       showMap: (mapId) => {
@@ -403,6 +417,18 @@ export default class World extends Plugin {
     }
   }
 
+  /** Tells the watchers what changed, once for everything heard in the same moment. */
+  private tell(what: Change) {
+    const first = !this.heard.size;
+    this.heard.add(what);
+    if (!first) return;
+    queueMicrotask(() => {
+      const heard = new Set(this.heard);
+      this.heard.clear();
+      this.watchers.forEach((w) => w(heard));
+    });
+  }
+
   /** Defines World's kinds in the open book, in the book's language, with those the writer turned off hidden. */
   private async define() {
     const info = await this.app.project.info();
@@ -417,41 +443,57 @@ export default class World extends Plugin {
     }
   }
 
-  /** Reads the entries' names and other names again, and marks the text with them. */
+  /**
+   * Reads the entries' names and other names again, and marks the text with them. A change heard while this runs makes
+   * it run once more when it's done, so a name written meanwhile isn't missed.
+   */
   private index() {
-    this.indexing ??= (async () => {
+    if (this.indexing) {
+      this.indexAgain = true;
+      return this.indexing;
+    }
+    this.indexing = (async () => {
       try {
-        const [nodes, data, off] = await Promise.all([
-          this.app.project.nodes(),
-          this.app.project.itemsWithData?.() ?? ({} as Record<string, unknown>),
-          this.kindsOff(),
-        ]);
-        const names: Name[] = [];
-        const known = new Map<string, Known>();
-        const terms: string[] = [];
-        for (const node of nodes) {
-          const kind = KINDS.find((k) => node.kind === `world:${k.id}`);
-          // A kind the writer turned off isn't marked or suggested, as its entries aren't shown.
-          if (node.type !== "entry" || !kind || off.includes(kind.id) || node.inTrash || !node.title.trim()) continue;
-          known.set(node.id, { title: node.title.trim(), kind: this.t(kind.name) });
-          for (const name of [node.title, ...otherNames(namesOf(data[node.id]))]) {
-            names.push({ name: name.trim(), entry: node.id });
-            if (kind.id === "term") terms.push(name);
-          }
-        }
-        this.names = names;
-        this.known = known;
-        this.find = mentionFinder(names);
-        this.refreshHighlights();
-        await this.teach(terms);
-        await this.addRegions(nodes, data);
-        await this.syncShared();
-      } catch {
-        // No book open: there's nothing to mark.
+        do {
+          this.indexAgain = false;
+          await this.indexOnce();
+        } while (this.indexAgain);
       } finally {
         this.indexing = null;
       }
     })();
     return this.indexing;
+  }
+
+  private async indexOnce() {
+    try {
+      const [nodes, data, off] = await Promise.all([
+        this.app.project.nodes(),
+        this.app.project.itemsWithData?.() ?? ({} as Record<string, unknown>),
+        this.kindsOff(),
+      ]);
+      const names: Name[] = [];
+      const known = new Map<string, Known>();
+      const terms: string[] = [];
+      for (const node of nodes) {
+        const kind = KINDS.find((k) => node.kind === `world:${k.id}`);
+        // A kind the writer turned off isn't marked or suggested, as its entries aren't shown.
+        if (node.type !== "entry" || !kind || off.includes(kind.id) || node.inTrash || !node.title.trim()) continue;
+        known.set(node.id, { title: node.title.trim(), kind: this.t(kind.name) });
+        for (const name of [node.title, ...otherNames(namesOf(data[node.id]))]) {
+          names.push({ name: name.trim(), entry: node.id });
+          if (kind.id === "term") terms.push(name);
+        }
+      }
+      this.names = names;
+      this.known = known;
+      this.find = mentionFinder(names);
+      this.refreshHighlights();
+      await this.teach(terms);
+      await this.addRegions(nodes, data);
+      await this.syncShared();
+    } catch {
+      // No book open: there's nothing to mark.
+    }
   }
 }

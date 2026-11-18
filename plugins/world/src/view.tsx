@@ -2,7 +2,7 @@ import type { MetaInfo, NodeInfo } from "@black-studio/plugin";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { holds, KINDS } from "./kinds";
 import { linksOf, namesOf } from "./links";
-import type { TabContext, ViewMode } from "./tab";
+import { usePicked, type TabContext, type ViewMode } from "./tab";
 import { CalendarView } from "./calendarView";
 import { MapView } from "./mapView";
 
@@ -43,7 +43,7 @@ export function WorldView({ context }: { context: TabContext }) {
   const { app, t } = context;
   const [mode, setMode] = useState<ViewMode>(context.viewMode());
 
-  useEffect(() => context.watch(() => setMode(context.viewMode())), []);
+  useEffect(() => context.watch((what) => what.has("view") && setMode(context.viewMode())), []);
 
   const choose = (m: ViewMode) => {
     if (m === mode) return;
@@ -53,7 +53,7 @@ export function WorldView({ context }: { context: TabContext }) {
     app.ui.clearPick?.();
   };
   const modes = (
-    <div className="segmented world-view-modes" role="group">
+    <div className="segmented world-view-modes" role="group" aria-label={t("view.modes")}>
       {MODES.map(([m, label]) => (
         <button key={m} aria-pressed={mode === m} onClick={() => choose(m)}>
           {t(label)}
@@ -79,8 +79,15 @@ function EntriesView({ context, modes }: { context: TabContext; modes: ReactNode
   const [query, setQuery] = useState("");
   const [linkedTo, setLinkedTo] = useState("");
   /** The card picked here, which the side panel shows beside the view. */
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = usePicked(context);
   const view = useRef<HTMLDivElement>(null);
+
+  /**
+   * The cards' synopses and fields, read once for each entry. They send no event as they're edited, so the card picked
+   * last is read again when the writer moves on from it (below), and a new entry is read when it first shows.
+   */
+  const metas = useRef(new Map<string, MetaInfo | null>());
+  const reload = useRef<() => void>(() => {});
 
   useEffect(() => {
     let live = true;
@@ -92,19 +99,34 @@ function EntriesView({ context, modes }: { context: TabContext; modes: ReactNode
           !x.inTrash &&
           (x.kind?.startsWith("world:") ? !off.includes(x.kind.slice("world:".length)) : x.type === "character" || x.type === "place"),
       );
-      const metas = await Promise.all(entries.map((e) => app.project.meta(e.id)));
+      const known = metas.current;
+      const read = await Promise.all(entries.map((e) => (known.has(e.id) ? known.get(e.id)! : app.project.meta(e.id))));
       if (!live) return;
+      entries.forEach((e, i) => known.set(e.id, read[i]));
       setNodes(n);
       setAll(data);
-      setCards(entries.map((node, i) => ({ node, names: namesOf(data[node.id]), meta: metas[i] })));
+      setCards(entries.map((node, i) => ({ node, names: namesOf(data[node.id]), meta: read[i] })));
     };
     void load();
-    const stop = context.watch(() => void load());
+    reload.current = () => void load();
+    const stop = context.watch((what) => {
+      if (what.has("items") || what.has("nodes") || what.has("shared")) void load();
+    });
     return () => {
       live = false;
       stop();
     };
   }, []);
+
+  // A card's synopsis and fields send no event as they're edited in the side panel, so the card picked last is read
+  // again when the writer moves on from it.
+  const lastPick = useRef(picked);
+  useEffect(() => {
+    if (lastPick.current === picked) return;
+    if (lastPick.current) metas.current.delete(lastPick.current);
+    lastPick.current = picked;
+    reload.current();
+  }, [picked]);
 
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const exists = (id: string) => !!byId.get(id) && !byId.get(id)!.inTrash;
@@ -149,9 +171,23 @@ function EntriesView({ context, modes }: { context: TabContext; modes: ReactNode
         </button>
       </div>
       {cards === null ? null : cards.length === 0 ? (
-        <p className="insp-hint world-view-empty">{t("view.empty")}</p>
+        <div className="empty">
+          <h3>{t("view.empty.title")}</h3>
+          <p>{t("view.empty")}</p>
+        </div>
       ) : shown.length === 0 ? (
-        <p className="insp-hint world-view-empty">{t("view.noMatch")}</p>
+        <div className="empty">
+          <h3>{t("view.noMatch")}</h3>
+          <button
+            className="btn"
+            onClick={() => {
+              setQuery("");
+              setLinkedTo("");
+            }}
+          >
+            {t("view.clearSearch")}
+          </button>
+        </div>
       ) : (
         <>
           {groups.length > 1 && (
@@ -175,7 +211,7 @@ function EntriesView({ context, modes }: { context: TabContext; modes: ReactNode
                     className={`world-card${picked === c.node.id ? " picked" : ""}`}
                     data-entry={c.node.id}
                     title={t("view.cardHint")}
-                    aria-pressed={picked === c.node.id}
+                    aria-current={picked === c.node.id ? "true" : undefined}
                     // A click shows it in the side panel, beside the cards. A double-click or Enter opens it.
                     onClick={() => {
                       setPicked(c.node.id);

@@ -78,6 +78,11 @@
   width: auto;
   min-width: 0;
 }
+/* An empty tab, in the app's empty-state style, under the bar rather than filling the whole view. */
+.world-view .empty {
+  height: auto;
+  padding: 64px 20px;
+}
 .world-bar-gap {
   flex: 1;
 }
@@ -100,7 +105,26 @@
 .world-jump-kind:hover {
   color: var(--accent);
 }
-.world-jump-kind[aria-current] {
+/* The world's maps by name, on the Maps tab: the one shown is marked. */
+.world-map-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: -4px 0 12px;
+}
+.world-map-name {
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text-2);
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  cursor: pointer;
+}
+.world-map-name:hover {
+  color: var(--accent);
+}
+.world-map-name[aria-pressed="true"] {
   color: var(--text);
   font-weight: 600;
   box-shadow: inset 0 -2px 0 var(--accent);
@@ -160,13 +184,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* World's own characters and places, beside the book's. */
+/* World's own characters and places, beside the book's. Slate marks it; the word itself stays readable text. */
 .world-card-own {
   flex: none;
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--info);
+  color: var(--text-2);
+  border: 1px solid var(--info);
+  border-radius: 3px;
+  padding: 0 4px;
 }
 .world-card-names {
   color: var(--muted);
@@ -208,6 +235,18 @@
   margin-top: 8px;
 }
 
+/* The hint above a map, and the button to add a pin from the keyboard. */
+.world-map-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.world-map-head .insp-hint {
+  flex: 1 1 12em;
+  margin: 0;
+}
+
 /* A map and its pins. A pin's place is a share of the picture's width and height, so it stays put at any size. */
 .world-map-frame {
   position: relative;
@@ -241,6 +280,12 @@
   width: 0;
   height: 0;
 }
+/* Where pins are close together their names can overlap: the one pointed at, focused or picked comes to the front. */
+.world-pin:hover,
+.world-pin:focus-within,
+.world-pin.picked {
+  z-index: 2;
+}
 .world-pin::after {
   content: "";
   position: absolute;
@@ -252,8 +297,26 @@
   background: var(--accent);
   box-shadow: 0 0 0 2px var(--bg, #000);
 }
+/* A larger, unseen target around each dot, so it's easy to hit with a pointer or a finger. */
+.world-pin::before {
+  content: "";
+  position: absolute;
+  left: -11px;
+  top: -11px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  cursor: pointer;
+}
 .world-pin.pending::after {
   background: var(--info);
+}
+/* The pin being placed takes the focus from the keyboard: its ring goes round the dot, not the empty point. */
+.world-pin.pending:focus-visible {
+  outline: none;
+}
+.world-pin.pending:focus-visible::after {
+  box-shadow: 0 0 0 2px var(--bg, #000), 0 0 0 4px var(--accent);
 }
 /* The pin picked, whose item the side panel shows. */
 .world-pin.picked::after {
@@ -282,7 +345,8 @@
   bottom: auto;
   top: 6px;
 }
-/* In the small map in the World tab, only the dots, each name shown as the pointer comes to it. */
+/* In the small map in the World tab, only the dots: a name shows as the pointer or the focus comes to it, and on the
+   picked pin. It's hidden without being removed, so the keyboard still reaches it. */
 .world-map:not(.large) .world-pin::after {
   cursor: pointer;
 }
@@ -293,8 +357,9 @@
 .world-map:not(.large) .world-pin.near-top .world-pin-body {
   top: 3px;
 }
-.world-map:not(.large) .world-pin:not(:hover) .world-pin-body {
-  display: none;
+.world-map:not(.large) .world-pin:not(:hover, :focus-within, .picked) .world-pin-body {
+  opacity: 0;
+  pointer-events: none;
 }
 .world-pin-label,
 .world-pin-remove {
@@ -309,14 +374,27 @@
   white-space: nowrap;
 }
 .world-pin-remove {
-  padding: 1px 4px;
+  display: inline-grid;
+  place-items: center;
+  align-self: stretch;
+  padding: 0 3px;
   color: var(--muted);
 }
-.world-pin:not(:hover) .world-pin-remove {
-  display: none;
+.world-pin-remove:hover {
+  color: var(--text);
+}
+/* With a pointer, a pin's × shows as the pointer or the focus comes to it. On touch it's always there. */
+@media (hover: hover) {
+  .world-pin:not(:hover, :focus-within) .world-pin-remove {
+    opacity: 0;
+  }
 }
 
 /* The world's calendar. */
+/* An error in the calendar's dialog: the app's red, mixed with the text colour so small text reads in every theme. */
+.world-problem {
+  color: color-mix(in srgb, var(--danger) 70%, var(--text));
+}
 .world-calendar-form {
   display: flex;
   flex-direction: column;
@@ -340,6 +418,10 @@
 }
 .world-calendar-scene.picked .ilr-title {
   color: var(--text);
+}
+/* On the picked row's tint, the date needs more contrast than muted text has. */
+.world-calendar-scene.picked .world-calendar-day {
+  color: var(--text-2);
 }
 .world-calendar-day {
   color: var(--muted);

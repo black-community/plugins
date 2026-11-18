@@ -21,19 +21,38 @@ export function MapView({ context, modes }: { context: TabContext; modes: ReactN
       setChosen(context.currentMap());
     };
     void load();
-    const stop = context.watch(() => void load());
+    const stop = context.watch((what) => {
+      if (what.has("nodes") || what.has("view")) void load();
+    });
     return () => {
       live = false;
       stop();
     };
   }, []);
 
+  /** Makes a map and opens it, so the writer can give it a picture on its Sheet tab. */
+  const addMap = async () => {
+    try {
+      const id = await app.project.create({ kind: "map" }, t("mapView.newMap"));
+      context.showMap(id);
+      await app.project.select(id, { open: true });
+    } catch (err) {
+      app.ui.notify((err as Error).name === "ReadOnly" ? t("tab.readOnly") : (err as Error).message);
+    }
+  };
+
   if (maps === null) return null;
   if (!maps.length)
     return (
       <div className="world-view">
         <div className="world-view-bar">{modes}</div>
-        <p className="insp-hint world-view-empty">{t("mapView.none")}</p>
+        <div className="empty">
+          <h3>{t("mapView.none.title")}</h3>
+          <p>{t("mapView.none")}</p>
+          <button className="btn primary" onClick={() => void addMap()}>
+            {t("mapView.add")}
+          </button>
+        </div>
       </div>
     );
   const map = maps.find((m) => m.id === chosen) ?? maps[0];
@@ -46,13 +65,13 @@ export function MapView({ context, modes }: { context: TabContext; modes: ReactN
           {t("mapView.sheet")}
         </button>
       </div>
-      {/* The world's maps by name, as the Entries tab lists its kinds: the one shown is marked. */}
-      <nav className="world-jump" aria-label={t("mapView.choose")}>
+      {/* The world's maps by name, to switch between them: the one shown is marked. */}
+      <div className="world-map-names" role="group" aria-label={t("mapView.choose")}>
         {maps.map((m) => (
           <button
             key={m.id}
-            className="world-jump-kind"
-            aria-current={m.id === map.id ? "true" : undefined}
+            className="world-map-name"
+            aria-pressed={m.id === map.id}
             onClick={() => {
               if (m.id === map.id) return;
               context.showMap(m.id);
@@ -64,7 +83,7 @@ export function MapView({ context, modes }: { context: TabContext; modes: ReactN
             {m.title}
           </button>
         ))}
-      </nav>
+      </div>
       <MapBoard key={map.id} mapId={map.id} context={context} large />
     </div>
   );

@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Translate } from "../../../shared/i18n";
 import { monthsText, parseMonths, worldDate, yearLabel, type WorldCalendar } from "./calendar";
 import type { Key } from "./kinds";
-import type { TabContext } from "./tab";
+import { usePicked, type TabContext } from "./tab";
 
 /** The dialog where the writer sets up the world's calendar: its months and days, the start year, and the era. */
 export function CalendarDialog({ t, calendar, save, close }: { t: Translate<Key>; calendar: WorldCalendar | null; save: (c: WorldCalendar) => Promise<void>; close: () => void }) {
@@ -23,7 +23,17 @@ export function CalendarDialog({ t, calendar, save, close }: { t: Translate<Key>
     >
       <label className="field">
         <span>{t("calendar.months")}</span>
-        <textarea className="textarea selectable" rows={8} value={months} onChange={(e) => setMonths(e.target.value)} />
+        <textarea
+          className="textarea selectable"
+          rows={8}
+          value={months}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? "world-calendar-problem" : undefined}
+          onChange={(e) => {
+            setMonths(e.target.value);
+            setProblem("");
+          }}
+        />
       </label>
       <label className="field">
         <span>{t("calendar.startYear")}</span>
@@ -33,7 +43,11 @@ export function CalendarDialog({ t, calendar, save, close }: { t: Translate<Key>
         <span>{t("calendar.era")}</span>
         <input className="input selectable" value={era} onChange={(e) => setEra(e.target.value)} />
       </label>
-      {problem && <p className="insp-hint">{problem}</p>}
+      {problem && (
+        <p id="world-calendar-problem" className="insp-hint world-problem" role="alert">
+          {problem}
+        </p>
+      )}
       <div className="world-kinds-foot">
         <button className="btn primary" type="submit">
           {t("calendar.save")}
@@ -58,7 +72,8 @@ export function CalendarView({ context, modes }: { context: TabContext; modes: R
   const [calendar, setCalendar] = useState<WorldCalendar | null | undefined>(undefined);
   const [scenes, setScenes] = useState<Dated[]>([]);
   /** The scene picked here, which the side panel shows. */
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = usePicked(context);
+  const reload = useRef<() => void>(() => {});
 
   useEffect(() => {
     let live = true;
@@ -82,12 +97,24 @@ export function CalendarView({ context, modes }: { context: TabContext; modes: R
       setScenes(dated.sort((a, b) => a.day - b.day));
     };
     void load();
-    const stop = context.watch(() => void load());
+    reload.current = () => void load();
+    // The scenes' story times come with the navigator, the calendar with World's shared data. Links and pins don't matter here.
+    const stop = context.watch((what) => {
+      if (what.has("nodes") || what.has("shared")) void load();
+    });
     return () => {
       live = false;
       stop();
     };
   }, []);
+
+  // A scene's story time sends no event as it's edited in the side panel, so the times are read again when the
+  // writer moves on to another scene.
+  const lastPick = useRef(picked);
+  useEffect(() => {
+    if (lastPick.current !== picked && lastPick.current) reload.current();
+    lastPick.current = picked;
+  }, [picked]);
 
   if (calendar === undefined) return null;
 
@@ -103,15 +130,28 @@ export function CalendarView({ context, modes }: { context: TabContext; modes: R
     <div className="world-view world-calendar">
       <div className="world-view-bar">
         {modes}
-        <span className="world-bar-gap" />
-        <button className="btn ghost sm" onClick={() => context.editCalendar()}>
-          {calendar ? t("calendar.edit") : t("calendar.setUp")}
-        </button>
+        {calendar && (
+          <>
+            <span className="world-bar-gap" />
+            <button className="btn ghost sm" onClick={() => context.editCalendar()}>
+              {t("calendar.edit")}
+            </button>
+          </>
+        )}
       </div>
       {!calendar ? (
-        <p className="insp-hint world-view-empty">{t("calendar.none")}</p>
+        <div className="empty">
+          <h3>{t("calendar.none")}</h3>
+          <p>{t("calendar.noneBody")}</p>
+          <button className="btn primary" onClick={() => context.editCalendar()}>
+            {t("calendar.setUp")}
+          </button>
+        </div>
       ) : !scenes.length ? (
-        <p className="insp-hint world-view-empty">{t("calendar.noScenes")}</p>
+        <div className="empty">
+          <h3>{t("calendar.noScenes.title")}</h3>
+          <p>{t("calendar.noScenes")}</p>
+        </div>
       ) : (
         groups.map((g) => (
           <section key={g.label} className="world-view-group">
@@ -121,7 +161,7 @@ export function CalendarView({ context, modes }: { context: TabContext; modes: R
                 key={s.id}
                 className={`insp-link-row world-calendar-scene${picked === s.id ? " picked" : ""}`}
                 title={t("view.cardHint")}
-                aria-pressed={picked === s.id}
+                aria-current={picked === s.id ? "true" : undefined}
                 // A click shows the scene in the side panel, and a double-click or Enter opens it, as on the timeline.
                 onClick={() => {
                   setPicked(s.id);

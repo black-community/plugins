@@ -7,16 +7,26 @@ import { mentionFinder, otherNames } from "./mentions";
 import type { WorldCalendar } from "./calendar";
 import { mapsWith } from "./maps";
 import { MapBoard } from "./mapBoard";
+import { RemoveIcon } from "./icons";
 
 /** The World view's tabs: the entries as cards, the maps, or the scenes in the world's calendar. */
 export type ViewMode = "entries" | "maps" | "calendar";
+
+/**
+ * What changed, for a watcher to reload only what depends on it: World's data for items, the navigator (items made,
+ * renamed, moved or trashed, and their cards), World's shared data (the kinds, the calendar), or the view's tab or map.
+ */
+export type Change = "items" | "nodes" | "shared" | "view";
 
 /** What the tab needs from the plugin: the app, its words in the writer's language, and word of changes. */
 export interface TabContext {
   app: App;
   t: Translate<Key>;
-  /** Calls back when items or their World data change, here or elsewhere. Returns how to stop. */
-  watch(callback: () => void): () => void;
+  /** Calls back when items or their World data change, here or elsewhere, saying what changed. Returns how to stop. */
+  watch(callback: (what: Set<Change>) => void): () => void;
+  /** What's picked in the World view, which the side panel shows, and word when it changes. Returns how to stop. */
+  picked(): string | null;
+  watchPick(callback: () => void): () => void;
   /** Opens the dialog where the writer turns kinds on and off. */
   chooseKinds(): void;
   /** The kinds the writer turned off, whose entries aren't shown. */
@@ -38,6 +48,16 @@ export interface TabContext {
     isShared(id: string): Promise<boolean>;
     set(id: string, on: boolean): Promise<void>;
   };
+}
+
+/**
+ * What's picked in the World view, which the side panel shows. The app keeps it, so it's right after the writer goes
+ * Back to it or the app clears it. Setting it here as well marks a click at once, and on an app without `ui.picked`.
+ */
+export function usePicked(context: TabContext) {
+  const [picked, setPicked] = useState(context.picked);
+  useEffect(() => context.watchPick(() => setPicked(context.picked())), []);
+  return [picked, setPicked] as const;
 }
 
 /** What can be linked or pinned, grouped by World's kinds. Characters and places include the book's own. */
@@ -81,9 +101,9 @@ export function WorldTab({ nodeId, context }: { nodeId: string; context: TabCont
     };
     void load();
     void loadSharing();
-    const stop = context.watch(() => {
-      void load();
-      void loadSharing();
+    const stop = context.watch((what) => {
+      if (what.has("items") || what.has("nodes")) void load();
+      if (what.has("shared") || what.has("nodes")) void loadSharing();
     });
     return () => {
       live = false;
@@ -180,7 +200,7 @@ export function WorldTab({ nodeId, context }: { nodeId: string; context: TabCont
               {title(l)}
             </button>
             <button className="icon-btn sm" title={t("tab.remove")} aria-label={t("tab.remove")} onClick={() => void change(l.holder, (cur) => removeLink(cur, l.id))}>
-              ×
+              <RemoveIcon />
             </button>
           </div>
         </div>
